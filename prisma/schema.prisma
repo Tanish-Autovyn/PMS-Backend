@@ -1,0 +1,467 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// ============ USER MODEL ============
+model User {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  email         String   @unique
+  password      String
+  firstName     String
+  lastName      String
+  phone         String?
+  role          Role     @default(USER)
+  avatar        String?
+  isActive      Boolean  @default(true)
+  isVerified    Boolean  @default(false)
+  refreshToken  String?
+  resetToken    String?
+  resetExpires  DateTime?
+  lastLogin     DateTime?
+  zoneId        String?  @db.ObjectId
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  zone          ParkingZone? @relation(fields: [zoneId], references: [id])
+  reservations  Reservation[]
+  vehicleLogs   VehicleLog[]
+  payments      Payment[]
+  notifications Notification[]
+  activityLogs  ActivityLog[]
+  complaintsCreated   Complaint[]  @relation("complaintsCreated")
+  complaintsAssigned  Complaint[]  @relation("complaintsAssigned")
+
+  @@index([role])
+  @@index([zoneId])
+}
+
+enum Role {
+  ADMIN
+  PARKING_MANAGER
+  USER
+}
+
+// ============ PARKING ZONE MODEL ============
+model ParkingZone {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  address     String
+  city        String
+  state       String
+  zipCode     String?
+  latitude    Float
+  longitude   Float
+  totalSlots  Int
+  description String?
+  image       String?
+  isActive    Boolean  @default(true)
+  operatingHours OperatingHours?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parkingSlots  ParkingSlot[]
+  pricingRules  PricingRule[]
+  vehicleLogs   VehicleLog[]
+  analytics     TrafficAnalytics[]
+  workers       Worker[]
+  managers      User[]
+
+  @@index([city])
+  @@index([isActive])
+}
+
+type OperatingHours {
+  openTime  String
+  closeTime String
+  days      String[]
+}
+
+// ============ PARKING SLOT MODEL ============
+model ParkingSlot {
+  id           String     @id @default(auto()) @map("_id") @db.ObjectId
+  slotNumber   String
+  floor        Int        @default(0)
+  section      String?
+  type         SlotType   @default(REGULAR)
+  status       SlotStatus @default(AVAILABLE)
+  isActive     Boolean    @default(true)
+  zoneId       String     @db.ObjectId
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  zone         ParkingZone  @relation(fields: [zoneId], references: [id])
+  reservations Reservation[]
+
+  @@index([zoneId])
+  @@index([status])
+  @@index([slotNumber, zoneId])
+}
+
+enum SlotType {
+  REGULAR
+  HANDICAPPED
+  EV_CHARGING
+  VIP
+  MOTORCYCLE
+  COMPACT
+}
+
+enum SlotStatus {
+  AVAILABLE
+  RESERVED
+  OCCUPIED
+  MAINTENANCE
+}
+
+// ============ RESERVATION MODEL ============
+model Reservation {
+  id            String            @id @default(auto()) @map("_id") @db.ObjectId
+  userId        String            @db.ObjectId
+  slotId        String            @db.ObjectId
+  vehicleNumber String
+  vehicleType   String?
+  startTime     DateTime
+  endTime       DateTime
+  actualEntry   DateTime?
+  actualExit    DateTime?
+  status        ReservationStatus @default(PENDING)
+  qrCode        String?
+  totalAmount   Float?
+  notes         String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  user    User        @relation(fields: [userId], references: [id])
+  slot    ParkingSlot @relation(fields: [slotId], references: [id])
+  payment Payment?
+
+  @@index([userId])
+  @@index([slotId])
+  @@index([status])
+  @@index([startTime, endTime])
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+// ============ VEHICLE LOG MODEL ============
+model VehicleLog {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  vehicleNumber String
+  vehicleType   String?
+  userId        String?  @db.ObjectId
+  zoneId        String   @db.ObjectId
+  entryTime     DateTime @default(now())
+  exitTime      DateTime?
+  duration      Int?     // in minutes
+  entryImage    String?
+  exitImage     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User?       @relation(fields: [userId], references: [id])
+  zone ParkingZone @relation(fields: [zoneId], references: [id])
+
+  @@index([vehicleNumber])
+  @@index([zoneId])
+  @@index([entryTime])
+}
+
+// ============ TRAFFIC ANALYTICS MODEL ============
+model TrafficAnalytics {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  zoneId         String   @db.ObjectId
+  date           DateTime
+  hour           Int?
+  totalEntries   Int      @default(0)
+  totalExits     Int      @default(0)
+  peakOccupancy  Int      @default(0)
+  avgOccupancy   Float    @default(0)
+  congestionLevel String? // LOW, MEDIUM, HIGH, CRITICAL
+  revenue        Float    @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  zone ParkingZone @relation(fields: [zoneId], references: [id])
+
+  @@index([zoneId])
+  @@index([date])
+  @@index([zoneId, date])
+}
+
+// ============ PAYMENT MODEL ============
+model Payment {
+  id            String        @id @default(auto()) @map("_id") @db.ObjectId
+  reservationId String        @unique @db.ObjectId
+  userId        String        @db.ObjectId
+  amount        Float
+  currency      String        @default("INR")
+  method        PaymentMethod @default(CASH)
+  status        PaymentStatus @default(PENDING)
+  transactionId String?
+  paidAt        DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  reservation Reservation @relation(fields: [reservationId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  WALLET
+  ONLINE
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+// ============ NOTIFICATION MODEL ============
+model Notification {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  title     String
+  message   String
+  type      String   // BOOKING, ALERT, PAYMENT, SYSTEM
+  isRead    Boolean  @default(false)
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([isRead])
+}
+
+// ============ PRICING RULE MODEL ============
+model PricingRule {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  zoneId      String   @db.ObjectId
+  name        String
+  baseRate    Float    // per hour
+  peakRate    Float?   // peak hour rate
+  peakStart   String?  // e.g. "08:00"
+  peakEnd     String?  // e.g. "20:00"
+  weekendRate Float?
+  slotType    SlotType @default(REGULAR)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  zone ParkingZone @relation(fields: [zoneId], references: [id])
+
+  @@index([zoneId])
+  @@index([isActive])
+}
+
+// ============ REPORT MODEL ============
+model Report {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  title      String
+  type       String   // REVENUE, OCCUPANCY, TRAFFIC, CUSTOM
+  dateFrom   DateTime
+  dateTo     DateTime
+  data       Json?
+  generatedBy String?
+  fileUrl    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ============ COMPLAINT MODEL ============
+model Complaint {
+  id              String          @id @default(auto()) @map("_id") @db.ObjectId
+  subject         String
+  description     String
+  category        ComplaintCategory
+  priority        ComplaintPriority @default(MEDIUM)
+  status          ComplaintStatus   @default(OPEN)
+  vehicleNumber   String?
+  zoneId          String?
+  images          String[]
+  resolutionNotes String?
+  createdById     String          @db.ObjectId
+  assignedToId    String?         @db.ObjectId
+  assignedWorkerId String?        @db.ObjectId
+  resolvedAt      DateTime?
+  closedAt        DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  createdBy       User            @relation("complaintsCreated", fields: [createdById], references: [id])
+  assignedTo      User?           @relation("complaintsAssigned", fields: [assignedToId], references: [id])
+  assignedWorker  Worker?         @relation(fields: [assignedWorkerId], references: [id])
+
+  @@index([status])
+  @@index([priority])
+  @@index([createdById])
+  @@index([assignedToId])
+  @@index([assignedWorkerId])
+  @@index([category])
+}
+
+enum ComplaintCategory {
+  PARKING_STAFF
+  OVERCHARGING
+  SLOT_ISSUES
+  SECURITY
+  MISBEHAVIOR
+  VEHICLE_DAMAGE
+  SYSTEM_ERROR
+  OTHER
+}
+
+enum ComplaintPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ComplaintStatus {
+  OPEN
+  UNDER_REVIEW
+  ESCALATED
+  RESOLVED
+  CLOSED
+}
+
+// ============ BLACKLISTED VEHICLE MODEL ============
+model BlacklistedVehicle {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  vehicleNumber String
+  reason        String
+  blacklistType BlacklistType @default(MANUAL)
+  notes         String?
+  duration      Int?     // duration in days, null = permanent
+  expiresAt     DateTime?
+  isActive      Boolean  @default(true)
+  blacklistedBy String?
+  zoneId        String?  @db.ObjectId
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([vehicleNumber])
+  @@index([isActive])
+  @@index([zoneId])
+}
+
+enum BlacklistType {
+  UNPAID_DUES
+  FRAUD
+  MANUAL
+  OVERSTAY
+  VIOLATION
+}
+
+// ============ ACTIVITY LOG MODEL ============
+model ActivityLog {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId         String   @db.ObjectId
+  action         String   // VEHICLE_BLACKLISTED, COMPLAINT_RESOLVED, PAYMENT_UPDATED, STAFF_MODIFIED, etc.
+  module         String   // COMPLAINTS, BLACKLIST, PAYMENTS, USERS, ZONES, etc.
+  description    String
+  targetId       String?
+  previousValue  Json?
+  newValue       Json?
+  ipAddress      String?
+  createdAt      DateTime @default(now())
+
+  user           User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([module])
+  @@index([action])
+  @@index([createdAt])
+}
+
+// ============ PAYMENT DUE MODEL ============
+model PaymentDue {
+  id              String        @id @default(auto()) @map("_id") @db.ObjectId
+  vehicleNumber   String
+  amount          Float
+  reason          String        // UNPAID_PARKING, OVERSTAY_FINE, PENALTY
+  status          DueStatus     @default(PENDING)
+  zoneId          String?
+  reservationId   String?
+  dueDate         DateTime      @default(now())
+  paidAt          DateTime?
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([vehicleNumber])
+  @@index([status])
+}
+
+enum DueStatus {
+  PENDING
+  OVERDUE
+  PAID
+  WAIVED
+}
+
+// ============ WORKER MODEL ============
+model Worker {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  firstName     String
+  lastName      String
+  email         String?
+  phone         String
+  role          String   // ATTENDANT, SECURITY, SUPERVISOR
+  zoneId        String?  @db.ObjectId
+  isActive      Boolean  @default(true)
+  joinedAt      DateTime @default(now())
+  avatar        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  zone          ParkingZone? @relation(fields: [zoneId], references: [id])
+  attendance    WorkerAttendance[]
+  complaints    Complaint[]
+
+  @@index([zoneId])
+  @@index([isActive])
+}
+
+// ============ WORKER ATTENDANCE MODEL ============
+model WorkerAttendance {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  workerId   String   @db.ObjectId
+  date       DateTime
+  shiftStart DateTime
+  shiftEnd   DateTime?
+  status     String   @default("PRESENT") // PRESENT, ABSENT, LATE, HALF_DAY
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  worker     Worker   @relation(fields: [workerId], references: [id])
+
+  @@index([workerId])
+  @@index([date])
+}
